@@ -75,9 +75,6 @@ Expected answer: the country becomes `"ES"` and the numbers become numbers:
 
 <p align="center"><img src="docs/expected_answer.png" alt="Expected answer: country ES, quantity 2 and unit_price 39.9 as numbers" width="650"></p>
 
-```json
-{"country":"ES","order_date":"2026-11-05","order_id":"A1","product":"USB-C Hub","quantity":2,"unit_price":39.9}
-```
 
 ## 3. Find everyone's endpoints
 
