@@ -1,6 +1,6 @@
 # Extra Exercises: Cloud Functions & Cloud Run on GCP [![Google Cloud](https://img.shields.io/badge/-Google%20Cloud-4285F4?logo=googlecloud&logoColor=white&labelColor=174EA6)](https://cloud.google.com/run)
 
-This repository contains hands-on exercises for Cloud Functions and Cloud Run on Google Cloud Platform. The goal is to learn how to handle Cloud Storage events, call private services with authentication, and develop production-ready serverless functions.
+This repository contains hands-on exercises for Cloud Functions and Cloud Run on Google Cloud Platform. The goal is to learn how to manage versions and traffic, deploy from the console and from a Docker image, call private services with authentication, and read data from BigQuery.
 
 - Professor: [Adriana Campos](https://github.com/AdrianaC304)
 
@@ -358,19 +358,26 @@ The function rejects playlists with more songs than `MAX_SONGS`.
 In the **Cloud Run** list, select `playlist-stats` and click **Delete** (*Borrar*).
 
 
-## Exercise 3: Generate a Message
+## Exercise 3: Build a Docker Image and Deploy a Private Flask Service
 
 ### 📌 Description
 
-A Cloud Run service is **private by default**: only identities with permission to invoke it can call it. We keep it private and call it with a token. Flask must listen on `0.0.0.0` and port `8080`.   It runs as a **serverless service** that scales automatically.
+You build the image of a small Flask API with Docker, push it to Artifact Registry and deploy it to Cloud Run. A Cloud Run service is **private by default**: only identities with permission to invoke it can call it. We keep it private and call it with a token. The app must listen on `0.0.0.0` and on the port in the `PORT` variable (`8080`). It runs as a **serverless service** that scales automatically.
 
 > ☁️ **This exercise is done in Cloud Shell**, the terminal that opens inside the browser. Open it with the `>_` icon at the top right of the GCP console. Cloud Shell already has Docker installed and `gcloud` logged in with your account, so you build the image **with Docker inside Cloud Shell** instead of with Cloud Build.
 
 **1. Get the code and set the variables**
 
+Cloud Shell is a different machine from your computer, so clone the repository there too (skip the `git clone` if you already did it in Cloud Shell):
+
+```
+git clone https://github.com/AdrianaC304/gcp-CloudRun-lab.git
+cd gcp-CloudRun-lab/03_ExercisesCloudRun/03_CloudRun
+```
+
 ```
 gcloud config set project <PROJECT_ID>
-export PROJECT_ID=$(gcloud config get-value project)
+export PROJECT_ID=$(gcloud config get-value project | tr -d '\r')
 export REGION=europe-west1
 export REPOSITORY=cloud-run-exercises
 ```
@@ -423,9 +430,11 @@ gcloud run deploy hello-flask \
 Now we are going to generate a token to test how to connect to it using authentication:
 
 ```
-URL=$(gcloud run services describe hello-flask --region $REGION --format='value(status.url)')
-TOKEN=$(gcloud auth print-identity-token)
+URL=$(gcloud run services describe hello-flask --region $REGION --format='value(status.url)' | tr -d '\r')
+TOKEN=$(gcloud auth print-identity-token | tr -d '\r')
 ```
+
+> 💡 The token expires after 1 hour. If you get `401 Unauthorized` later, run the `TOKEN=...` line again.
 
 ```
 curl -H "Authorization: Bearer $TOKEN" $URL/
@@ -448,7 +457,10 @@ To open it in the browser from Cloud Shell, start the proxy and then click **Web
 gcloud run services proxy hello-flask --region $REGION
 ```
 
+**6. Clean up**
+
 ```
+gcloud run services delete hello-flask --region $REGION
 cd ../..
 ```
 
@@ -461,11 +473,9 @@ In this example, we will read data from a **BigQuery database** to see which use
 
 For this exercise, you have a file (`clients.csv`) with random client information. Using the **GCP Console**, go to BigQuery, create a **dataset** (for example `exercises`) and a **new table** (for example `clients`), and upload the `clients.csv` file into it with **schema auto-detect**.
 
-The Cloud Run API provides:
+The Cloud Run API (FastAPI) has one endpoint:
 
-- A list of existing users  
-- A list of existing episodes  
-- The source of truth for the generator
+- `GET /users`: the list of user identifiers stored in the BigQuery table.
 
 ```
 cd 03_ExercisesCloudRun/04_CloudRun
@@ -485,20 +495,24 @@ Deploy the Cloud Run Service:
 ```
 gcloud run deploy users-api \
   --image $REGION-docker.pkg.dev/$PROJECT_ID/$REPOSITORY/users-api:latest \
-  --platform managed \
   --region $REGION \
   --no-allow-unauthenticated
 ```
 
 **Who reads BigQuery?**
 
-Your service runs as the **Compute default service account**, not as you. To read the table, that account needs **BigQuery Job User** and **BigQuery Data Viewer**. If `/users` returns an error 500 and the logs say `Access Denied`, that account is missing those roles.
+Your service runs as the **Compute default service account**, not as you. To read the table, that account needs **BigQuery Job User** (to run queries) and **BigQuery Data Viewer** (to read the data). If `/users` returns an error 500 and the logs say `Access Denied`, that account is missing those roles.
 
-Access All Client Identifiers from the Terminal. Generate an identity token:
+Give it the roles (you need permission to change IAM in the project; if you don't have it, ask the teacher):
 
 ```
-gcloud auth print-identity-token
+PROJECT_NUMBER=$(gcloud projects describe $PROJECT_ID --format='value(projectNumber)' | tr -d '\r')
+SA=$PROJECT_NUMBER-compute@developer.gserviceaccount.com
+gcloud projects add-iam-policy-binding $PROJECT_ID --member=serviceAccount:$SA --role=roles/bigquery.jobUser
+gcloud projects add-iam-policy-binding $PROJECT_ID --member=serviceAccount:$SA --role=roles/bigquery.dataViewer
 ```
+
+Access all client identifiers from the terminal. Save the URL and an identity token:
 
 ```
 URL=$(gcloud run services describe users-api --region $REGION --format='value(status.url)' | tr -d '\r')
@@ -513,19 +527,28 @@ curl -H "Authorization: Bearer $TOKEN" $URL/users
 
 FastAPI also generates interactive documentation. Open it with the proxy: `gcloud run services proxy users-api --region $REGION` and go to `http://localhost:8080/docs`.
 
+Clean up:
+
+```
+gcloud run services delete users-api --region $REGION
+cd ../..
+```
+
 ***Optional:***
 
-As an extra exercise within Exercise 4, you can implement the following architecture.   In this case, you need to **edit the `main.py` file** so that after reading from BigQuery, it inserts all user identifiers into a **Pub/Sub topic**. Additionally, you need to **modify the function deployment** to set up a **trigger** so that the Cloud Run service executes **every time a new client is inserted**.  
+As an extra exercise within Exercise 4, you can implement the following architecture:
 
-You can create the Pub/Sub topic yourself. Publishing to it from the service needs `roles/pubsub.publisher` for the Compute default service account.
+| Database (BigQuery) | >> | API (Cloud Run) | >> | Pub/Sub topic |
+|---|---|---|---|---|
 
-| Database (BigQuery) | >> | API (Cloud Run) | >> | Event Generator | >> | Pub/Sub |
+1. **Edit `main.py`** so that, after reading from BigQuery, the service publishes every user identifier as a message to a **Pub/Sub topic** (use the `google-cloud-pubsub` library and add it to `requirements.txt`). Create the topic yourself; publishing needs `roles/pubsub.publisher` for the Compute default service account.
+2. **Add a trigger** so the service runs **every time a new client is inserted** in the table. Hint: create an **Eventarc** trigger on the BigQuery audit log event `google.cloud.bigquery.v2.JobService.InsertJob` that calls your Cloud Run service (you need to enable the BigQuery Data Access audit logs).
 
 
 
 # Real-World Projects
 
-Cloud Functions and Cloud Run are widely used in real-world projects. Beyond the Spotify example we have been working on, below we present two real use cases of these services.
+Cloud Functions and Cloud Run are widely used in real-world projects. Below we present two real use cases of these services.
 
 ***Use case 1:***
 
