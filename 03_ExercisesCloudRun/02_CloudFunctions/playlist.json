@@ -1,0 +1,10 @@
+{
+  "playlist": "Road trip",
+  "songs": [
+    { "title": "Highway Lights", "artist": "The Midnight Drive", "genre": "rock", "seconds": 245 },
+    { "title": "Summer Code", "artist": "Luna Beats", "genre": "pop", "seconds": 198 },
+    { "title": "Cloud Nine", "artist": "Luna Beats", "genre": "pop", "seconds": 212 },
+    { "title": "Serverless Love", "artist": "DJ Lambda", "genre": "electronic", "seconds": 301 },
+    { "title": "Back to Madrid", "artist": "Los Contenedores", "genre": "rock", "seconds": 187 }
+  ]
+}

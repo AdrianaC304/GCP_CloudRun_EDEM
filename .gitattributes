@@ -1,0 +1,5 @@
+# Keep Unix line endings in scripts, also when cloning on Windows
+*.sh   text eol=lf
+*.sql  text eol=lf
+*.py   text eol=lf
+Dockerfile text eol=lf
